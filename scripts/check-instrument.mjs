@@ -350,6 +350,71 @@ async function checkBrowser(playwright, { real, manifest, census, library, cfg, 
       document.addEventListener("securitypolicyviolation", (e) => window.__policy.push(`${e.violatedDirective} ${e.blockedURI}`));
     });
   };
+  /*
+   * What "the 3D world has no frame" means, measured in the page: the canvas is fixed to the window and covers all of it;
+   * neither it nor anything it sits inside draws a border, a corner or a shadow, or clips, moves or filters it; and the
+   * boxed stage this page once had is gone.
+   */
+  const frame = (page) => page.evaluate(() => {
+    const canvas = document.getElementById("stage");
+    const box = canvas.getBoundingClientRect();
+    const drawn = (el) => {
+      const cs = getComputedStyle(el);
+      const out = [];
+      for (const side of ["Top", "Right", "Bottom", "Left"]) if (Number.parseFloat(cs[`border${side}Width`]) > 0) out.push(`border-${side.toLowerCase()}`);
+      for (const corner of ["TopLeft", "TopRight", "BottomRight", "BottomLeft"]) if (Number.parseFloat(cs[`border${corner}Radius`]) > 0) out.push(`radius-${corner}`);
+      if (cs.boxShadow !== "none") out.push("box-shadow");
+      if (cs.outlineStyle !== "none" && Number.parseFloat(cs.outlineWidth) > 0) out.push("outline");
+      return out;
+    };
+    const holds = (el) => {
+      const cs = getComputedStyle(el);
+      const out = [];
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") out.push("overflow");
+      for (const key of ["transform", "filter", "backdropFilter", "perspective", "clipPath", "maskImage"]) if (cs[key] && cs[key] !== "none") out.push(key);
+      if (cs.contain && cs.contain !== "none") out.push("contain");
+      if (cs.willChange && /transform|filter|perspective/.test(cs.willChange)) out.push("will-change");
+      return out;
+    };
+    const around = [];
+    for (let el = canvas.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+      const marks = el === document.body ? holds(el) : [...drawn(el), ...holds(el)];
+      if (marks.length) around.push(`${el.id || el.className || el.tagName}: ${marks.join(" ")}`);
+    }
+    return {
+      position: getComputedStyle(canvas).position, box: [box.left, box.top, box.right, box.bottom].map(Math.round), window: [innerWidth, innerHeight],
+      own: [...drawn(canvas), ...["clipPath", "maskImage"].filter((key) => getComputedStyle(canvas)[key] && getComputedStyle(canvas)[key] !== "none")], around, boxed: Boolean(document.getElementById("stage-box") || document.querySelector(".instrument-stage, .stage-caption"))
+    };
+  });
+  const frameless = (f) => f.position === "fixed" && f.box[0] === 0 && f.box[1] === 0 && Math.abs(f.box[2] - f.window[0]) <= 1 && Math.abs(f.box[3] - f.window[1]) <= 1 &&
+    f.own.length === 0 && f.around.length === 0 && !f.boxed;
+  /*
+   * The part of the window the page leaves free, and what is there. On a wide screen it is everything to the right of the
+   * column; on a narrow one it is the gap between the action and the verdict. Twenty-five points are sampled across it.
+   * Each must be the world itself, one of its labels, or the projection badge that floats in its corner.
+   */
+  const free = (page) => page.evaluate(() => {
+    const wide = matchMedia("(min-width: 900px)").matches;
+    const column = document.getElementById("instrument-in").getBoundingClientRect();
+    const gap = document.getElementById("window").getBoundingClientRect();
+    const area = wide ? { left: column.right + 20, top: 0, right: innerWidth, bottom: innerHeight }
+      : { left: 0, top: Math.max(0, gap.top), right: innerWidth, bottom: Math.min(innerHeight, gap.bottom) };
+    const other = [];
+    let world = 0;
+    for (let i = 0; i < 5; i += 1) for (let j = 0; j < 5; j += 1) {
+      const x = area.left + (area.right - area.left) * (0.1 + 0.2 * i);
+      const y = area.top + (area.bottom - area.top) * (0.1 + 0.2 * j);
+      const el = document.elementFromPoint(x, y);
+      if (el && (el.id === "stage" || el.closest("#labels") || el.closest("#mode"))) world += 1;
+      else other.push(`${Math.round(x)},${Math.round(y)}: ${el ? el.id || el.className || el.tagName : "nothing"}`);
+    }
+    const labels = document.getElementById("labels").dataset.covered === "true" ? [] : [...document.querySelectorAll(".l3d-stage.on")].map((el) => { const b = el.getBoundingClientRect(); return [(b.left + b.right) / 2, (b.top + b.bottom) / 2]; });
+    return {
+      wide, area: [area.left, area.top, area.right, area.bottom].map(Math.round), share: ((area.right - area.left) * (area.bottom - area.top)) / (innerWidth * innerHeight),
+      world, other, stagesShown: labels.length, stagesInside: labels.filter(([x, y]) => x >= area.left && x <= area.right && y >= area.top && y <= area.bottom).length,
+      gap: [gap.top, gap.bottom].map(Math.round), window: [innerWidth, innerHeight], view: window.verifrax.appearance().view
+    };
+  });
   const primaries = (page) => page.evaluate(() => [...document.querySelectorAll(".instrument .btn.primary")].filter((el) => el.getBoundingClientRect().height > 0).map((el) => el.htmlFor));
 
   /* One proof for one file, made here with Node-held bytes. The page never sees how it was made. */
@@ -380,13 +445,37 @@ async function checkBrowser(playwright, { real, manifest, census, library, cfg, 
         return {
           identity: q(".kicker").textContent.trim(), words: q("h1").textContent.trim().split(/\s+/).length,
           shown: [".kicker", "h1", "#instrument-title", "#pick-proof", "#pick-file"].every((sel) => inside(q(sel))),
-          stageTop: q("#stage-box").getBoundingClientRect().top, stageBottom: q("#stage-box").getBoundingClientRect().bottom, height: innerHeight, width: innerWidth
+          height: innerHeight, width: innerWidth, scrolls: document.documentElement.scrollWidth > innerWidth
         };
       });
       ok(`${label}: identity, title and the action's two controls are on the first screen without scrolling`, first.identity === "VERIFRAX / verify" && first.shown);
       ok(`${label}: the title is short enough to read at a glance`, first.words <= 6, `${first.words} words`);
-      if (first.width >= 900) ok(`${label}: the 3D stage starts on the first screen`, first.stageTop < first.height, `top ${Math.round(first.stageTop)} of ${first.height}`);
-      if (first.width >= 900 && first.height >= 780) ok(`${label}: the whole 3D stage fits on the first screen`, first.stageBottom <= first.height, `bottom ${Math.round(first.stageBottom)} of ${first.height}`);
+      ok(`${label}: the page does not scroll sideways`, !first.scrolls);
+      const f = await frame(page);
+      ok(`${label}: the 3D world is one canvas fixed to the window, it covers all of it, and nothing frames or clips it`, frameless(f), JSON.stringify(f));
+      await ready(page);
+      await page.waitForTimeout(300);
+      const open = await free(page);
+      if (open.wide) {
+        ok(`${label}: the page is a column, and at least a third of the window is left to the world`, open.share >= 1 / 3, `${Math.round(open.share * 100)}%`);
+        ok(`${label}: everything in that free part of the window is the world`, open.world === 25, open.other.slice(0, 3).join("; "));
+      } else {
+        if (first.height >= 780) ok(`${label}: the world shows on the first screen, under the action`, open.gap[0] < first.height - 80, `gap from ${open.gap[0]} of ${first.height}`);
+        await page.evaluate(() => scrollTo(0, document.getElementById("window").getBoundingClientRect().top + scrollY - 40));
+        await still(page);
+        await page.waitForTimeout(200);
+        const through = await free(page);
+        ok(`${label}: between the action and the verdict the page opens and the world shows through`, through.world === 25 && through.area[3] - through.area[1] >= 140, `${through.world} of 25; ${through.other.slice(0, 3).join("; ")}`);
+        const g = await frame(page);
+        ok(`${label}: the world stays fixed to the window while the page scrolls over it`, frameless(g), JSON.stringify(g.box));
+        const lettered = () => page.evaluate(() => { const el = document.getElementById("labels"); return `${el.dataset.covered} ${getComputedStyle(el).opacity}`; });
+        const shown = await lettered();
+        await page.evaluate(() => scrollTo(0, document.getElementById("window").getBoundingClientRect().bottom + scrollY + 40));
+        await still(page);
+        await page.waitForTimeout(450);
+        const covered = await lettered();
+        ok(`${label}: the world's labels show while the world does, and are put away once the page has scrolled over it`, shown === "false 1" && covered === "true 0", `${shown} then ${covered}`);
+      }
       await context.close();
     }
 
@@ -426,6 +515,7 @@ async function checkBrowser(playwright, { real, manifest, census, library, cfg, 
       ok(`${label}: the scene holds exactly what the snapshot lists`, same(seen.census, census), JSON.stringify(seen.census));
       ok(`${label}: what is drawn obeys the gate`, obeys(seen.look, seen.mode, manifest.chambers.length), JSON.stringify(seen.look));
       ok(`${label}: before any input there is no verdict, and the one primary action is the proof`, seen.empty && same(await primaries(page), ["file-proof"]));
+      ok(`${label}: at rest the world shows the whole system, as on the front door`, seen.look.view === "overview", seen.look.view);
       const bootRequests = requests.length;
 
       /* the proof alone */
@@ -440,18 +530,23 @@ async function checkBrowser(playwright, { real, manifest, census, library, cfg, 
       ok(`${label}: the page's hash of the file is the SHA-256 Node computes`, (await page.evaluate(() => window.verifrax.held().file.sha256)) === sha256(fileBytes));
       ok(`${label}: every stage reaches a state`, await settled(page));
 
-      /* the verdict and the journey are seen together */
+      /* the verdict and the journey are seen together, and the world is still the whole window */
       await still(page);
-      await page.waitForTimeout(450);
-      const view = await page.evaluate(() => {
-        const s = document.getElementById("stage-box").getBoundingClientRect();
+      await page.waitForTimeout(900);
+      const together = await page.evaluate(() => {
         const v = document.querySelector("#result .verdict").getBoundingClientRect();
-        return { stageTop: s.top, stageBottom: s.bottom, stageHeight: s.height, stageLeft: s.left, verdictTop: v.top, verdictBottom: v.bottom, verdictRight: v.right, height: innerHeight };
+        return { verdict: [v.left, v.top, v.right, v.bottom].map(Math.round), height: innerHeight };
       });
-      ok(`${label}: after a check the whole stage and the verdict are on screen together`,
-        view.stageTop >= 0 && view.stageBottom <= view.height && view.verdictTop >= 0 && view.verdictBottom <= view.height &&
-        (mobile ? view.verdictTop >= view.stageBottom : view.verdictRight <= view.stageLeft), JSON.stringify(view));
-      if (!mobile) ok(`${label}: after a check the stage takes the height of the screen, up to its limit`, Math.abs(view.stageHeight - Math.min(600, view.height - 40)) <= 2, String(view.stageHeight));
+      const beside = await free(page);
+      const held = await frame(page);
+      ok(`${label}: after a check the world is still the whole window, with nothing framing it`, frameless(held), JSON.stringify(held));
+      ok(`${label}: after a check the world has moved to the proof journey`, beside.view === "journey", beside.view);
+      ok(`${label}: after a check the verdict is whole on screen, and the world is open ${mobile ? "above" : "beside"} it`,
+        together.verdict[1] >= 0 && together.verdict[3] <= together.height && beside.world === 25 &&
+        (mobile ? together.verdict[1] >= beside.area[3] && beside.area[3] - beside.area[1] >= 140 : together.verdict[2] <= beside.area[0] && beside.share >= 1 / 3),
+        JSON.stringify({ verdict: together.verdict, free: beside.area, world: beside.world, other: beside.other.slice(0, 2) }));
+      ok(`${label}: the stages of the journey are named in that open part of the window, and nowhere else`,
+        beside.stagesShown >= 6 && beside.stagesInside === beside.stagesShown, `${beside.stagesInside} of ${beside.stagesShown} shown`);
 
       const pass = await page.evaluate(() => ({ pads: window.verifrax.appearance().pads, stages: window.verifrax.result().stages.map((s) => s.state), rows: [...document.querySelectorAll("#stages li")].map((li) => li.dataset.state), verdict: window.verifrax.verdict(), shown: document.getElementById("verdict-json").textContent, link: document.getElementById("copy-link").dataset.link }));
       ok(`${label}: the scene, the list and the result all show the nine states the format prescribes for PASS`, same(pass.pads, EXPECT.PASS) && same(pass.stages, EXPECT.PASS) && same(pass.rows, EXPECT.PASS), JSON.stringify(pass.pads));
@@ -503,6 +598,7 @@ async function checkBrowser(playwright, { real, manifest, census, library, cfg, 
       const broken = await page.evaluate(() => ({ error: !document.getElementById("station-error").hidden, verdictShown: !document.getElementById("result").hidden, held: window.verifrax.held().proof, verdict: window.verifrax.verdict() }));
       ok(`${label}: text that is not a proof gives an error and no verdict at all`, broken.error && !broken.verdictShown && !broken.held && broken.verdict === null);
       ok(`${label}: with no proof held, the one primary action is the proof again`, same(await primaries(page), ["file-proof"]));
+      ok(`${label}: with no proof held, the world shows the whole system again`, (await page.evaluate(() => window.verifrax.appearance().view)) === "overview");
 
       /* both files dropped at once */
       await page.evaluate(({ proofText, bytes }) => {
@@ -514,10 +610,16 @@ async function checkBrowser(playwright, { real, manifest, census, library, cfg, 
       ok(`${label}: dropping the file and its proof together is PASS`, await verdict(page, "PASS"));
 
       /* the scene answers when asked what a stage is */
-      await page.evaluate(() => scrollTo(0, document.getElementById("stage-box").getBoundingClientRect().top + scrollY - 20));
+      /* The page moves itself to a new verdict. That has to finish before this script scrolls, or the two would add up. */
       await still(page);
+      await page.evaluate(() => {
+        const target = matchMedia("(min-width: 900px)").matches ? document.querySelector("#result .verdict") : document.getElementById("window");
+        scrollTo(0, target.getBoundingClientRect().top + scrollY - 20);
+      });
+      await still(page);
+      await page.waitForTimeout(900);
       const label3d = await page.$(".l3d-stage.on");
-      if (label3d) await label3d.click({ force: true });
+      if (label3d) await label3d.click({ timeout: 5000 }).catch(() => {});
       const inspected = await page.evaluate(() => ({ open: !document.getElementById("inspector").hidden, kind: document.getElementById("inspector-kind").textContent, text: document.getElementById("inspector-text").textContent }));
       ok(`${label}: picking a stage in the scene says what it is and what this check found there`, Boolean(label3d) && inspected.open && inspected.kind === "Journey stage" && /This check: /.test(inspected.text), JSON.stringify(inspected));
       await page.keyboard.press("Escape");
@@ -652,6 +754,18 @@ async function checkBrowser(playwright, { real, manifest, census, library, cfg, 
     await ready(page);
     const seen = await page.evaluate(() => ({ renderer: window.verifrax.renderer(), census: window.verifrax.census() }));
     ok("without WebGL the page falls back to a plan view", seen.renderer === "plan", seen.renderer);
+    const flat = await page.evaluate(() => {
+      const plan = document.getElementById("plan");
+      const cs = getComputedStyle(plan);
+      const b = plan.getBoundingClientRect();
+      const column = document.getElementById("instrument-in").getBoundingClientRect();
+      const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+      return { position: cs.position, border: cs.borderTopWidth, radius: cs.borderTopLeftRadius, shadow: cs.boxShadow, box: [b.left, b.top, b.right, b.bottom].map(Math.round),
+        column: Math.round(column.right), window: [innerWidth, innerHeight], canvasHidden: document.getElementById("stage").hidden, hit: Boolean(hit && hit.closest("#plan")) };
+    });
+    ok("without WebGL the plan takes the free part of the window, fixed and with no frame, and can be reached",
+      flat.position === "fixed" && flat.border === "0px" && flat.radius === "0px" && flat.shadow === "none" && flat.canvasHidden && flat.hit &&
+      flat.box[0] >= flat.column && flat.box[1] === 0 && Math.abs(flat.box[2] - flat.window[0]) <= 1 && Math.abs(flat.box[3] - flat.window[1]) <= 1, JSON.stringify(flat));
     ok("the plan view holds exactly what the snapshot lists", same(seen.census, census), JSON.stringify(seen.census));
     await page.setInputFiles("#file-proof", proofPath);
     await page.setInputFiles("#file-verify", filePath);
@@ -714,8 +828,14 @@ try {
     } catch {
       playwright = null;
     }
-    if (playwright) await checkBrowser(playwright, { ...gate, library: vendored.library, cfg: page.cfg, base });
-    else if (flags.has("--require-browser")) ok("Playwright is installed for the browser checks", false, "npm install --no-save playwright && npx playwright install chromium");
+    if (playwright) {
+      /* A browser step that cannot be carried out stops the run. It is a failure like any other, and the ones found before it are still reported. */
+      try {
+        await checkBrowser(playwright, { ...gate, library: vendored.library, cfg: page.cfg, base });
+      } catch (error) {
+        ok("the browser run finishes", false, String(error && error.message ? error.message : error).split("\n")[0]);
+      }
+    } else if (flags.has("--require-browser")) ok("Playwright is installed for the browser checks", false, "npm install --no-save playwright && npx playwright install chromium");
     else notes.push("Browser checks SKIPPED: Playwright is not installed. Install it and rerun, or CI will run them.");
   }
 } finally {

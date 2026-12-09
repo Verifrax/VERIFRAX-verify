@@ -1,0 +1,34 @@
+name: verify-instrument
+
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Vendored copies, library, gate, page rules, deployment recipe
+        run: node scripts/check-instrument.mjs --no-browser
+
+      - name: Vendored copies are byte-identical to their source commit
+        run: node scripts/check-instrument.mjs --no-browser --upstream
+
+      - name: Install a browser
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+
+      - name: The verifier itself, in a real browser
+        run: node scripts/check-instrument.mjs --require-browser

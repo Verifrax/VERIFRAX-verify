@@ -1,0 +1,227 @@
+/*
+ * VERIFRAX verify: the instrument.
+ * Scoped to .instrument so that nothing here changes the shared surface shell.
+ * Colours are the surface tokens; the four state colours are the ones the proof journey uses everywhere.
+ */
+.instrument {
+  --bg: #05090f;
+  --panel: #0b1220;
+  --panel-2: #0e1626;
+  --border: #1b2840;
+  --text: #edf2f7;
+  --soft: #b6c2cf;
+  --dim: #8494aa;
+  --accent: #73d0ff;
+  --accent-2: #8ce1ff;
+  --code: #111823;
+  --proven: #5ee2a0;
+  --self: #f2c46d;
+  --none: #6f8099;
+  --failed: #ff6b6b;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  margin: 0 0 36px;
+}
+.instrument [hidden] { display: none !important; }
+.instrument button, .instrument textarea { font: inherit; color: inherit; }
+.instrument button, .instrument label.btn { cursor: pointer; }
+.instrument :focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; border-radius: 6px; }
+.instrument .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.instrument .mono { font-family: var(--mono); font-size: 13px; }
+.instrument .fine { margin: 12px 0 0; font-size: 14px; line-height: 1.45; color: var(--dim); }
+.instrument .fine code { font-size: 12.5px; }
+.instrument ol, .instrument ul { margin: 0; padding: 0; list-style: none; }
+
+/* ---------- layout: the action, the system the proof travels through, the verdict ---------- */
+.instrument { --stage-h: clamp(240px, 40vh, 380px); }
+.instrument-grid { display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "in" "stage" "out"; }
+.instrument-in { grid-area: in; }
+.instrument-stage { grid-area: stage; }
+.instrument-out { grid-area: out; }
+/* The stage stays in view while the verdict is read, so the verdict and the journey are seen together. */
+.instrument-stage { position: sticky; top: 8px; z-index: 2; }
+.instrument .verdict { scroll-margin-top: calc(var(--stage-h) + 24px); }
+@media (min-width: 900px) {
+  /* Sized so that the whole stage fits under the page header in the first screen. */
+  .instrument { --stage-h: clamp(260px, calc(100vh - 520px), 600px); }
+  /* Once a verdict is shown the page has moved to it, so the stage can take the height of the screen. */
+  .instrument[data-checked] { --stage-h: clamp(260px, calc(100vh - 40px), 600px); }
+  .instrument-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); grid-template-rows: auto 1fr; grid-template-areas: "in stage" "out stage"; align-items: start; }
+  .instrument-stage { top: 20px; transition: height 0.35s ease; }
+  .instrument .verdict { scroll-margin-top: 20px; }
+}
+@media (max-width: 899px) and (max-height: 560px) {
+  .instrument-stage { position: relative; top: auto; }
+  .instrument .verdict { scroll-margin-top: 12px; }
+}
+.instrument .card p { margin: 0; }
+.instrument .card p.fine, .instrument .card p.error, .instrument .card p.test-note { margin-top: 12px; }
+
+/* ---------- the 3D stage ---------- */
+.instrument-stage {
+  height: var(--stage-h); overflow: hidden;
+  border: 1px solid var(--border); border-radius: 24px; background: var(--bg); box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+}
+.instrument #stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
+.instrument #stage:focus-visible { outline-offset: -3px; border-radius: 24px; }
+.instrument .labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.instrument .l3d {
+  position: absolute; left: 0; top: 0; padding: 3px 7px; border: 1px solid transparent; border-radius: 6px;
+  background: rgba(5, 9, 15, 0.62); color: var(--soft); font: 600 10.5px/1.2 var(--mono); letter-spacing: 0.09em;
+  white-space: nowrap; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.2s, visibility 0.2s;
+  will-change: transform;
+}
+.instrument .l3d.on { opacity: 1; visibility: visible; pointer-events: auto; }
+.instrument .l3d.sel { color: #fff; border-color: rgba(255, 255, 255, 0.7); }
+.instrument .l3d-front_gate { color: var(--accent-2); border-color: rgba(115, 208, 255, 0.35); }
+.instrument .l3d-stage { font-size: 9.5px; }
+.instrument .l3d-stage[data-state="proven"] { color: var(--proven); border-color: rgba(94, 226, 160, 0.5); }
+.instrument .l3d-stage[data-state="self"] { color: var(--self); border-color: rgba(242, 196, 109, 0.5); }
+.instrument .l3d-stage[data-state="failed"] { color: var(--failed); border-color: rgba(255, 107, 107, 0.6); }
+.instrument .l3d-stage[data-state="none"] { color: var(--none); }
+
+.instrument .plan { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 48px 8px 8px; }
+.instrument .plan svg { flex: 1 1 auto; min-height: 0; width: 100%; }
+.instrument .plan text { font: 600 0.62px var(--mono); fill: var(--soft); letter-spacing: 0.04px; text-anchor: middle; }
+.instrument .plan .p-ring { fill: none; stroke: rgba(115, 208, 255, 0.16); stroke-width: 0.04; }
+.instrument .plan .p-rail { stroke: rgba(140, 225, 255, 0.35); stroke-width: 0.05; }
+.instrument .plan .p-unit { fill: #0e1a2c; stroke: var(--accent); stroke-width: 0.07; cursor: pointer; }
+.instrument .plan .p-unit.sel { stroke: #fff; stroke-width: 0.14; }
+.instrument .plan .p-small { stroke-width: 0.05; stroke: rgba(115, 208, 255, 0.55); }
+.instrument .plan .p-stage { fill: none; stroke: #2a3a52; stroke-width: 0.12; cursor: pointer; }
+.instrument .plan .p-stage[data-state="proven"] { stroke: var(--proven); fill: rgba(94, 226, 160, 0.35); }
+.instrument .plan .p-stage[data-state="self"] { stroke: var(--self); fill: rgba(242, 196, 109, 0.25); }
+.instrument .plan .p-stage[data-state="failed"] { stroke: var(--failed); fill: rgba(255, 107, 107, 0.3); }
+.instrument .plan .p-stage[data-state="none"] { stroke: var(--none); }
+.instrument .plan[data-mode="BLOCKED_PROJECTION"] .p-unit { fill: none; stroke: var(--dim); }
+.instrument .plan-caption { flex: 0 0 auto; margin: 0 0 4px; text-align: center; font: 10px/1.4 var(--mono); color: var(--dim); letter-spacing: 0.08em; }
+
+.instrument .mode {
+  position: absolute; z-index: 3; top: 12px; right: 12px;
+  display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: rgba(11, 18, 32, 0.82); font: 600 10.5px/1 var(--mono); letter-spacing: 0.12em; color: var(--soft);
+}
+.instrument .mode-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.instrument .mode[data-mode="FULL_OBSERVATORY"] .mode-dot { background: var(--proven); box-shadow: 0 0 10px var(--proven); }
+.instrument .mode[data-mode="SAFE_PROJECTION"] .mode-dot { background: var(--self); }
+.instrument .mode[data-mode="BLOCKED_PROJECTION"] .mode-dot { background: var(--failed); }
+.instrument .mode[data-mode="SAFE_PROJECTION"] { border-color: rgba(242, 196, 109, 0.45); }
+.instrument .mode[data-mode="BLOCKED_PROJECTION"] { border-color: rgba(255, 107, 107, 0.55); color: #ffd3d3; }
+.instrument .stage-caption {
+  position: absolute; z-index: 2; left: 14px; top: 14px; max-width: calc(100% - 190px); margin: 0;
+  font: 600 10.5px/1.4 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); pointer-events: none;
+}
+
+.instrument .inspector {
+  position: absolute; z-index: 4; left: 12px; right: 12px; bottom: 12px; padding: 14px 44px 14px 16px;
+  border: 1px solid var(--border); border-radius: 16px; background: rgba(11, 18, 32, 0.94); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+.instrument .inspector h3 { margin: 2px 0 0; font: 650 19px/1.2 var(--sans); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.instrument .inspector p { margin: 6px 0 0; font-size: 14.5px; line-height: 1.4; color: var(--soft); }
+.instrument .inspector .tag { margin: 0; font: 600 10px/1.2 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); }
+.instrument .inspector-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 8px; }
+.instrument .inspector-actions:empty { display: none; }
+.instrument .x {
+  position: absolute; top: 6px; right: 6px; width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent;
+  color: var(--soft); font: 400 24px/1 var(--sans);
+}
+.instrument .x:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+
+/* ---------- controls ---------- */
+.instrument .btn {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 20px; border-radius: 14px;
+  border: 1px solid transparent; font: 650 16px/1 var(--sans); text-decoration: none; white-space: nowrap;
+  transition: transform 0.08s, background 0.15s, border-color 0.15s;
+}
+.instrument .btn:active { transform: translateY(1px); }
+.instrument .btn.primary { background: var(--accent); color: #04131f; }
+.instrument .btn.primary:hover { background: var(--accent-2); }
+.instrument .btn.ghost { background: rgba(11, 18, 32, 0.72); border-color: rgba(115, 208, 255, 0.5); color: var(--accent-2); }
+.instrument .btn.ghost:hover { border-color: var(--accent-2); }
+.instrument .btn.small { min-height: 38px; padding: 0 14px; border-radius: 11px; font-size: 14px; }
+.instrument .btn[disabled] { opacity: 0.5; cursor: default; }
+.instrument .visually-hidden:focus-visible + .btn { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+
+.instrument .pick { display: flex; flex-wrap: wrap; gap: 10px; }
+.instrument #paste { margin-top: 10px; }
+.instrument textarea {
+  display: block; width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--code); color: var(--text); resize: vertical; font: 12.5px/1.45 var(--mono);
+}
+.instrument textarea:focus { border-color: var(--accent); outline: none; }
+.instrument .have { margin-top: 14px; display: grid; gap: 4px; }
+/* One line each, whatever they say, so that nothing below moves when the input changes. The full text is in the title. */
+.instrument .have li { position: relative; padding-left: 18px; font: 12.5px/1.5 var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.instrument .have li::before { content: ""; position: absolute; left: 1px; top: 5px; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--none); }
+.instrument .have li[data-have="yes"] { color: var(--soft); }
+.instrument .have li[data-have="yes"]::before { background: var(--accent); border-color: var(--accent); }
+body.dragging .instrument-in { border-color: var(--accent-2); }
+
+/* Hashing progress is drawn along the bottom edge of the card and takes no room. */
+.instrument-in { position: relative; overflow: hidden; }
+.instrument .progress-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: var(--accent); transition: width 0.12s linear; }
+.instrument .error { margin: 12px 0 0; padding: 10px 12px; border-radius: 11px; border: 1px solid rgba(255, 107, 107, 0.5); background: rgba(255, 107, 107, 0.09); font-size: 14px; color: #ffd3d3; }
+
+/* ---------- the verdict ---------- */
+.instrument .verdict { padding: 14px 16px; border-radius: 16px; border: 1px solid var(--border); background: var(--panel-2); }
+.instrument .verdict-kicker { font: 600 10px/1.2 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+.instrument .verdict-word { margin: 4px 0 0; font: 700 34px/1 var(--mono); letter-spacing: 0.02em; color: var(--text); }
+.instrument .verdict-line { margin: 8px 0 0; font-size: 15.5px; line-height: 1.4; color: var(--text); }
+.instrument .verdict-next { margin-top: 12px; }
+.instrument .verdict[data-verdict="PASS"] { border-color: rgba(94, 226, 160, 0.55); }
+.instrument .verdict[data-verdict="PASS"] .verdict-word { color: var(--proven); }
+.instrument .verdict[data-verdict="INDETERMINATE"] { border-color: rgba(242, 196, 109, 0.5); }
+.instrument .verdict[data-verdict="INDETERMINATE"] .verdict-word { color: var(--self); font-size: 26px; }
+.instrument .verdict[data-verdict="CONTRADICTED"], .instrument .verdict[data-verdict="FAIL"] { border-color: rgba(255, 107, 107, 0.6); }
+.instrument .verdict[data-verdict="CONTRADICTED"] .verdict-word { color: var(--failed); font-size: 27px; }
+.instrument .verdict[data-verdict="FAIL"] .verdict-word { color: var(--failed); }
+.instrument .test-note { margin: 10px 0 0; padding: 9px 12px; border-radius: 11px; background: rgba(242, 196, 109, 0.1); border: 1px solid rgba(242, 196, 109, 0.4); font-size: 13.5px; color: #f6dcaa; }
+
+.instrument .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 14px 0 0; font-size: 14px; }
+.instrument .facts dt { font: 600 10.5px/1.7 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+.instrument .facts dd { margin: 0; color: var(--soft); overflow-wrap: anywhere; }
+
+.instrument .stages { margin-top: 14px; border-top: 1px solid var(--border); }
+.instrument .stages li { display: grid; grid-template-columns: 14px 1fr; gap: 0 10px; padding: 8px 0; border-bottom: 1px solid var(--border); opacity: 0.38; transition: opacity 0.3s; }
+.instrument .stages li.lit { opacity: 1; }
+.instrument .stages .dot { width: 10px; height: 10px; margin-top: 4px; border-radius: 50%; border: 2px solid var(--none); }
+.instrument .stages li[data-state="proven"] .dot { background: var(--proven); border-color: var(--proven); }
+.instrument .stages li[data-state="self"] .dot { background: var(--self); border-color: var(--self); }
+.instrument .stages li[data-state="failed"] .dot { background: var(--failed); border-color: var(--failed); }
+.instrument .stages b { font: 650 11px/1.5 var(--mono); letter-spacing: 0.12em; color: var(--text); }
+.instrument .stages .state { margin-left: 8px; font: 600 10px/1 var(--mono); letter-spacing: 0.08em; color: var(--dim); }
+.instrument .stages li[data-state="proven"] .state { color: var(--proven); }
+.instrument .stages li[data-state="self"] .state { color: var(--self); }
+.instrument .stages li[data-state="failed"] .state { color: var(--failed); }
+.instrument .stages span.text { grid-column: 2; font-size: 13.5px; line-height: 1.35; color: var(--soft); }
+
+.instrument .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.instrument .tests { margin-top: 18px; padding: 12px 14px 14px; border-radius: 14px; border: 1px solid var(--border); }
+.instrument .tests p { font: 650 11px/1.2 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+.instrument .tests .actions { margin-top: 10px; }
+.instrument details { margin-top: 14px; }
+.instrument summary { cursor: pointer; font: 650 11px/2 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+.instrument .code {
+  margin: 8px 0; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--code);
+  font: 12.5px/1.55 var(--mono); color: #d7e3f0; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2;
+}
+
+/* ---------- how this page checks itself ---------- */
+.instrument .audit { margin-top: 28px; }
+.instrument .audit > summary { font-size: 12px; }
+.instrument .checks { margin-top: 12px; }
+.instrument .checks li { position: relative; padding: 7px 0 7px 26px; border-bottom: 1px solid var(--border); font-size: 14px; line-height: 1.4; color: var(--soft); }
+.instrument .checks li::before { position: absolute; left: 2px; top: 7px; font: 700 13px/1.5 var(--mono); }
+.instrument .checks li[data-status="pass"]::before { content: "✓"; color: var(--proven); }
+.instrument .checks li[data-status="fail"]::before { content: "✕"; color: var(--failed); }
+.instrument .checks li[data-status="unknown"]::before, .instrument .checks li[data-status="skip"]::before { content: "?"; color: var(--self); }
+.instrument .checks li[data-status="fail"] { color: var(--text); }
+.instrument .checks small { display: block; margin-top: 3px; font: 12px/1.45 var(--mono); color: var(--dim); overflow-wrap: anywhere; }
+
+@media (max-width: 520px) {
+  .instrument .pick .btn { flex: 1 1 0; padding: 0 12px; }
+  .instrument-stage { border-radius: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .instrument *, .instrument *::before, .instrument *::after { transition: none !important; }
+}

@@ -9,6 +9,7 @@ const out = path.join(outDir, "index.html");
 if (!fs.existsSync(src)) throw new Error("E_NO_INDEX_HTML");
 fs.mkdirSync(outDir, { recursive: true });
 
-const html = fs.readFileSync(src, "utf8");
+/* The copy is served one directory below the page it copies, so its asset references step up one level. */
+const html = fs.readFileSync(src, "utf8").replace(/\b(href|src)="assets\//g, '$1="../assets/');
 fs.writeFileSync(out, html, "utf8");
 console.log("OK: built", out);

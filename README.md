@@ -105,6 +105,45 @@ It must not become:
 * docs mirror
 * commercial landing
 
+## Verifier instrument
+
+`https://verify.verifrax.net/` carries a working verifier.
+
+Input: a `verifrax.proof.v1` object and the file it names.
+Output: one verdict (`PASS`, `FAIL`, `CONTRADICTED` or `INDETERMINATE`), the state of each of the nine journey stages, and a verdict object with the nine keys of `public/verdict.json`.
+
+It verifies and does nothing else.
+
+- It cannot create or sign a proof.
+- The file is hashed on the device and is not uploaded.
+- The page's policy allows connections to its own origin only.
+- It stores nothing.
+- The 3D picture is a derived projection drawn from a signed snapshot. It is not a truth source and no verdict depends on it.
+
+Where it lives:
+
+- `.surface/host/instrument.html`: markup of the instrument. Owned here.
+- `assets/instrument/verify.js`, `verify.css`, `issuers.json`: the instrument. Owned here.
+- `assets/instrument/assets/`, `vendor/`, `data/`, `proof.schema.json`: proof library, projection gate, layout, 3D scene, signed projection snapshot and format schema. Byte-identical copies from `Verifrax/VERIFRAX-WWW`, each pinned by SHA-256 in `assets/instrument/VENDORED.json`. They are changed upstream and copied again together with the pin list. They are not edited here.
+- `.surface/vendor/scripts/project_host.py`: the vendored projector, extended locally with an `instrument` slot that `surface.host.json` fills. `scripts/sync-surface.sh` overwrites the projector, so the slot has to be carried over after a sync until `VERIFRAX-SURFACE` provides it. Surface validation fails if it is lost.
+
+Routes:
+
+- `/` verifier
+- `/spec/` format reference
+- `/check/` check route
+- `/assets/instrument/proof.schema.json` format schema
+
+Checks:
+
+```sh
+node scripts/check-instrument.mjs                                        # the browser part needs Playwright
+node scripts/check-instrument.mjs --no-browser --upstream                # vendored copies against their source commit
+node scripts/check-instrument.mjs --live https://verify.verifrax.net     # the deployed host against this checkout
+```
+
+`verify-instrument` runs the first two on every pull request. `pages-serve-guard` runs the third after every publication.
+
 ## Public surface
 
 The public surface of this repository is its repository identity, README boundary, public verifier host surface, package surface, and verifier-facing materials carried by this repository.

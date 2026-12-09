@@ -21,6 +21,7 @@
     ".verifrax/test.js",
     "index.html",
     "assets/surface.css",
+    "assets/instrument/",
     "dist/index.html",
     "README.md",
     "LICENSE"

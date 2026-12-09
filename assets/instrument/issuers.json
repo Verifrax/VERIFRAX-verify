@@ -1,0 +1,5 @@
+{
+  "schema": "verifrax.issuers.v1",
+  "note": "Keys this site recognises by name. Empty means every signer is shown as self-declared.",
+  "issuers": []
+}

@@ -3,10 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src &#x27;none&#x27;; script-src &#x27;self&#x27;; style-src &#x27;self&#x27;; style-src-attr &#x27;unsafe-inline&#x27;; img-src &#x27;self&#x27; data: blob:; connect-src &#x27;self&#x27;; base-uri &#x27;none&#x27;; form-action &#x27;none&#x27;">
   <title>VERIFRAX Verify</title>
   <meta name="description" content="Verification surface for the VERIFRAX public perimeter. This surface verifies published proof only. It does not publish proof, issue authority, execute governed actions, or accept intake.">
   <link rel="canonical" href="https://verify.verifrax.net/">
   <link rel="stylesheet" href="assets/surface.css">
+  <link rel="stylesheet" href="assets/instrument/verify.css">
+  <link rel="modulepreload" href="assets/instrument/assets/proof.js">
+  <link rel="modulepreload" href="assets/instrument/assets/gate.js">
+  <link rel="modulepreload" href="assets/instrument/assets/layout.js">
+  <link rel="modulepreload" href="assets/instrument/assets/scene.js">
+  <link rel="modulepreload" href="assets/instrument/vendor/three.module.min.js">
+  <script type="module" src="assets/instrument/verify.js"></script>
 </head>
 <body>
   <main class="wrap">
@@ -15,6 +23,65 @@
     <p class="lead">Verification surface for the VERIFRAX public perimeter. This surface verifies published proof only. It does not publish proof, issue authority, execute governed actions, or accept intake.</p>
     <p class="copy">Bounded public tool surface inside the VERIFRAX perimeter.</p>
     <div class="rule"></div>
+
+    <section class="instrument" id="instrument" aria-labelledby="instrument-title">
+      <div class="instrument-grid">
+        <article class="card instrument-in" id="instrument-in">
+          <h2 id="instrument-title">Verify a proof</h2>
+          <div class="pick">
+            <input class="visually-hidden" type="file" id="file-proof" accept=".json,application/json">
+            <label class="btn primary" for="file-proof" id="pick-proof">Choose proof</label>
+            <input class="visually-hidden" type="file" id="file-verify">
+            <label class="btn ghost" for="file-verify" id="pick-file">Choose file</label>
+          </div>
+          <ul class="have" id="have" aria-label="Input held for this check" aria-live="polite">
+            <li id="have-proof" data-have="no">No proof.</li>
+            <li id="have-file" data-have="no">No file.</li>
+          </ul>
+          <p class="fine">Input: a <code>verifrax.proof.v1</code> object and the file it names. The file is hashed on this device and is not uploaded. Drop or paste works anywhere on this page. Format: <a href="/spec/">spec</a>, <a href="assets/instrument/proof.schema.json">schema</a>.</p>
+          <details id="paste">
+            <summary>Paste the proof</summary>
+            <label class="visually-hidden" for="proof-in">Proof object as JSON</label>
+            <textarea id="proof-in" rows="5" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+          </details>
+          <div class="progress-bar" id="progress-bar" hidden></div>
+          <p class="error" id="station-error" role="alert" hidden></p>
+        </article>
+
+        <div class="instrument-stage" id="stage-box">
+          <canvas id="stage" tabindex="0" aria-label="The VERIFRAX system in three dimensions. The proof under check travels nine stages, and each stage takes the state this verifier returned for it. Drag to turn. Hold Ctrl or Command and scroll to zoom."></canvas>
+          <div class="plan" id="plan" hidden></div>
+          <div class="labels" id="labels"></div>
+          <p class="stage-caption" id="stage-caption">Proof journey</p>
+          <button class="mode" id="mode" type="button" data-mode="pending" aria-controls="audit"><span class="mode-dot" aria-hidden="true"></span><span id="mode-text">CHECKING</span></button>
+          <div class="inspector" id="inspector" role="status" hidden>
+            <button class="x" id="inspector-close" type="button" aria-label="Close">×</button>
+            <p class="tag" id="inspector-kind"></p>
+            <h3 id="inspector-name"></h3>
+            <p id="inspector-text"></p>
+            <div class="inspector-actions" id="inspector-actions"></div>
+          </div>
+        </div>
+
+        <article class="card instrument-out" id="instrument-out">
+          <h2>Verdict</h2>
+          <p id="result-empty">Nothing checked. A verdict is one of <code>PASS</code>, <code>FAIL</code>, <code>CONTRADICTED</code>, <code>INDETERMINATE</code>.</p>
+          <div class="result" id="result" aria-live="polite" hidden></div>
+        </article>
+      </div>
+
+      <details class="card audit" id="audit">
+        <summary>Projection check</summary>
+        <p id="gate-summary"></p>
+        <ul class="checks" id="gate-checks"></ul>
+        <p class="fine">Pinned projection key: <span class="mono" id="key-fingerprint"></span></p>
+        <p class="fine" id="snapshot-line"></p>
+        <p class="fine">The picture is a derived projection drawn from a signed snapshot. It is not a truth source. No verdict depends on it.</p>
+      </details>
+
+      <p class="fine">This surface does not create proofs. A proof is created at <a href="https://www.verifrax.net/next/">www.verifrax.net/next</a>.</p>
+      <noscript><p class="fine">The verifier requires JavaScript, because the file is hashed on this device instead of being uploaded.</p></noscript>
+    </section>
 
     <section class="grid two">
       <article class="card">
@@ -72,8 +139,6 @@
     <div class="footer">
       Generated from <code>surface.host.json</code> by the vendored VERIFRAX-SURFACE projector.
     </div>
-  
-    <div hidden data-schema-gate="verifrax.proof.v1"></div>
   </main>
 </body>
 </html>

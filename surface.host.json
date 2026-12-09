@@ -17,5 +17,22 @@
     "Enforcement": "https://cicullis.verifrax.net",
     "Archive": "https://sigillarium.verifrax.net",
     "Status": "https://status.verifrax.net"
+  },
+  "instrument": {
+    "markup": ".surface/host/instrument.html",
+    "stylesheets": [
+      "assets/instrument/verify.css"
+    ],
+    "modules": [
+      "assets/instrument/verify.js"
+    ],
+    "preload": [
+      "assets/instrument/assets/proof.js",
+      "assets/instrument/assets/gate.js",
+      "assets/instrument/assets/layout.js",
+      "assets/instrument/assets/scene.js",
+      "assets/instrument/vendor/three.module.min.js"
+    ],
+    "contentSecurityPolicy": "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'"
   }
 }

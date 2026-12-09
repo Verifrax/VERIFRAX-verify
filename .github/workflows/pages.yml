@@ -35,6 +35,9 @@ jobs:
           cp 404.html out/404.html
           [ -d assets ] && cp -R assets out/assets || true
           [ -d public ] && cp -R public out/public || true
+          # The route pages link to /check and /spec and load the shell from /surface-system, so they are published there.
+          [ -d public/check ] && cp -R public/check out/check || true
+          [ -d public/spec ] && cp -R public/spec out/spec || true
           [ -d surface-system ] && cp -R surface-system out/surface-system || true
           [ -d dist ] && cp -R dist out/dist || true
           test -f out/index.html

@@ -339,8 +339,28 @@ async function checkBrowser(playwright, { real, manifest, census, library, cfg, 
   const browser = await chromium.launch({ args: gl });
   const ready = (page) => page.waitForFunction(() => document.documentElement.dataset.ready === "true", null, { timeout: 45000 });
   const verdict = (page, word) => page.waitForSelector(`#result[data-verdict="${word}"]`, { timeout: 15000 }).then(() => true, () => false);
-  const settled = (page) => page.waitForFunction(() => window.verifrax.appearance().pads.every((p) => p !== "idle"), null, { timeout: 25000 }).then(() => true, () => false);
-  const still = (page) => page.waitForFunction(() => new Promise((done) => { const y = scrollY; setTimeout(() => done(scrollY === y), 250); }), null, { timeout: 8000 }).catch(() => {});
+  const settled = (page) => page.waitForFunction(() => window.verifrax.appearance().pads.every((p) => p !== "idle"), null, { timeout: 90000 }).then(() => true, () => false);
+  /* Wait until the scene has come to rest: its stage labels shown, and in the same places half a second apart. */
+  const rested = (page) => page.evaluate(async () => {
+    const read = () => document.getElementById("labels").dataset.covered === "true" ? "" :
+      [...document.querySelectorAll(".l3d-stage.on")].map((el) => { const b = el.getBoundingClientRect(); return `${Math.round(b.left)},${Math.round(b.top)}`; }).join(";");
+    const until = performance.now() + 40000;
+    for (;;) {
+      const first = read();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const same = first !== "" && read() === first;
+      if (same || performance.now() > until) return same;
+    }
+  }).catch(() => false);
+  /* Wait until the page has stopped scrolling: the same position a quarter of a second apart, asked again until it is so. */
+  const still = (page) => page.evaluate(async () => {
+    const until = performance.now() + 10000;
+    for (;;) {
+      const y = scrollY;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      if (scrollY === y || performance.now() > until) return scrollY === y;
+    }
+  }).catch(() => false);
   const watch = async (page, errors, requests) => {
     page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
     page.on("pageerror", (e) => errors.push(String(e)));
@@ -532,7 +552,7 @@ async function checkBrowser(playwright, { real, manifest, census, library, cfg, 
 
       /* the verdict and the journey are seen together, and the world is still the whole window */
       await still(page);
-      await page.waitForTimeout(900);
+      await rested(page);
       const together = await page.evaluate(() => {
         const v = document.querySelector("#result .verdict").getBoundingClientRect();
         return { verdict: [v.left, v.top, v.right, v.bottom].map(Math.round), height: innerHeight };
@@ -617,11 +637,35 @@ async function checkBrowser(playwright, { real, manifest, census, library, cfg, 
         scrollTo(0, target.getBoundingClientRect().top + scrollY - 20);
       });
       await still(page);
-      await page.waitForTimeout(900);
-      const label3d = await page.$(".l3d-stage.on");
-      if (label3d) await label3d.click({ timeout: 5000 }).catch(() => {});
+      /*
+       * The scene eases to its view frame by frame, and without a GPU the frames are slow. So ask, inside the page and for as
+       * long as it takes, until a stage label has come to rest with nothing lying over it. Then press the point where it is.
+       */
+      const press = await page.evaluate(async () => {
+        const read = () => {
+          const el = document.querySelector("#labels:not([data-covered='true']) .l3d-stage.on");
+          if (!el) return null;
+          const b = el.getBoundingClientRect();
+          return { el, x: Math.round((b.left + b.right) / 2), y: Math.round((b.top + b.bottom) / 2) };
+        };
+        const until = performance.now() + 40000;
+        let why = "no stage label is shown";
+        while (performance.now() < until) {
+          const first = read();
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          const second = read();
+          if (!first || !second) { why = "no stage label is shown"; continue; }
+          if (first.el !== second.el || first.x !== second.x || first.y !== second.y) { why = "the stage label is still moving"; continue; }
+          const hit = document.elementFromPoint(second.x, second.y);
+          if (!hit || !(hit === second.el || second.el.contains(hit))) { why = `the stage label is covered by ${hit ? hit.id || hit.className || hit.tagName : "nothing"}`; continue; }
+          return { reachable: true, x: second.x, y: second.y, name: second.el.textContent };
+        }
+        return { reachable: false, why };
+      });
+      if (press.reachable) await page.mouse.click(press.x, press.y);
+      await page.waitForTimeout(200);
       const inspected = await page.evaluate(() => ({ open: !document.getElementById("inspector").hidden, kind: document.getElementById("inspector-kind").textContent, text: document.getElementById("inspector-text").textContent }));
-      ok(`${label}: picking a stage in the scene says what it is and what this check found there`, Boolean(label3d) && inspected.open && inspected.kind === "Journey stage" && /This check: /.test(inspected.text), JSON.stringify(inspected));
+      ok(`${label}: picking a stage in the scene says what it is and what this check found there`, press.reachable && inspected.open && inspected.kind === "Journey stage" && /This check: /.test(inspected.text), JSON.stringify({ press, ...inspected }));
       await page.keyboard.press("Escape");
       await page.click("#mode", { force: true });
       ok(`${label}: the projection badge opens the projection check`, await page.evaluate(() => document.getElementById("audit").open && document.getElementById("key-fingerprint").textContent.length === 64));

@@ -10,6 +10,10 @@
  *   2. the projection gate checks the vendored, signed snapshot
  *   3. the scene is built from that snapshot and lit only as far as the gate allows
  *
+ * The scene is the page's space, not a picture on it: one canvas fixed to the window with no frame,
+ * drawn by the module the front door at www.verifrax.net/next uses, and the page floats in it. This
+ * file tells the scene which part of the window the page leaves free, so that the world is centred there.
+ *
  * The proof library, the gate, the layout and the scene are byte-identical copies of the tested
  * modules in Verifrax/VERIFRAX-WWW. VENDORED.json pins each one by SHA-256.
  */
@@ -32,6 +36,7 @@ const LIVE = /(^|\.)verifrax\.net$/i.test(HOST) || HOST === "localhost" || HOST 
 const PUBLIC_BASE = LIVE ? `${location.origin}${location.pathname}` : "https://verify.verifrax.net/";
 const PROOF_LIMIT = 65536;
 const reducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const wide = () => typeof matchMedia === "function" && matchMedia("(min-width: 900px)").matches;
 
 const $ = (id) => document.getElementById(id);
 
@@ -222,6 +227,8 @@ function clearResult() {
   $("result-empty").hidden = false;
   delete $("instrument").dataset.checked;
   view.resetJourney();
+  view.focus("overview");
+  syncInsets();
 }
 
 let proofTimer = 0;
@@ -360,12 +367,50 @@ function litStage(index, id) {
   if (row) row.classList.add("lit");
 }
 
-/* Bring the verdict into view only when it is not already there, and never while a proof is being typed. */
-function reveal(el) {
-  const box = el.getBoundingClientRect();
-  const pinned = Number.parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
-  if (box.top >= pinned && box.top <= innerHeight * 0.55) return;
-  el.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
+/*
+ * Bring the verdict into view only when it is not already there, and never while a proof is being typed.
+ * On a wide screen the verdict moves to the top of its column and the world is beside it. On a narrow one
+ * the gap that the world shows through moves to the top, with the verdict directly under it.
+ */
+function reveal() {
+  const verdictBox = $("result").firstElementChild;
+  if (!verdictBox) return;
+  const target = wide() ? verdictBox : $("window");
+  const top = target.getBoundingClientRect().top;
+  const pinned = Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+  const inPlace = wide() ? top >= pinned && top <= innerHeight * 0.55 : Math.abs(top - pinned) <= 24;
+  if (!inPlace) target.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
+}
+
+/*
+ * Which part of the window the page leaves free. The scene centres the world there and keeps its labels there.
+ * Wide: everything to the right of the column. Narrow: the gap between the action and the verdict, wherever
+ * scrolling has put it, never less than a usable strip.
+ */
+function freeArea() {
+  if (wide()) {
+    const column = $("instrument-in").getBoundingClientRect();
+    return { top: 0, bottom: 0, left: Math.round(Math.min(column.right + 20, innerWidth * 0.62)), right: 0 };
+  }
+  const gap = $("window").getBoundingClientRect();
+  const least = Math.min(150, innerHeight);
+  const top = Math.round(Math.max(0, Math.min(gap.top, innerHeight - least)));
+  const bottom = Math.round(Math.max(0, Math.min(innerHeight - gap.bottom, innerHeight - top - least)));
+  return { top, bottom, left: 0, right: 0 };
+}
+function syncInsets(immediate) {
+  const free = freeArea();
+  view.setInsets(free, { immediate: Boolean(immediate) });
+  /* On a narrow screen the gap can scroll out of sight. Then the page covers the world, and the world's labels are put away. */
+  const gap = $("window").getBoundingClientRect();
+  const open = wide() || Math.min(innerHeight, gap.bottom) - Math.max(0, gap.top) >= 48;
+  $("labels").dataset.covered = String(!open);
+  const plan = $("plan");
+  if (!plan.hidden) {
+    plan.style.top = `${free.top}px`;
+    plan.style.bottom = `${free.bottom}px`;
+    plan.style.left = `${free.left}px`;
+  }
 }
 
 function renderResult(result, verdict, context = {}) {
@@ -444,7 +489,8 @@ function renderResult(result, verdict, context = {}) {
   state.testing = Boolean(context.test);
   view.focus("journey");
   view.playJourney(result.stages);
-  if (!context.stay) reveal(box.firstElementChild);
+  syncInsets();
+  if (!context.stay) reveal();
 }
 
 /* ---------- inspector: what a thing in the scene is. Adjacent surfaces are named, not described. ---------- */
@@ -595,8 +641,15 @@ function wire() {
     $("audit").scrollIntoView({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
   });
 
-  /* Inside a page that scrolls, the wheel belongs to the page. Hold Ctrl or Command to zoom the scene. */
-  $("stage-box").addEventListener("wheel", (event) => { if (!event.ctrlKey && !event.metaKey) event.stopPropagation(); }, { capture: true });
+  /* The page scrolls over the world, so the wheel belongs to the page. Hold Ctrl or Command to zoom the scene. */
+  document.addEventListener("wheel", (event) => { if (event.target === $("stage") && !event.ctrlKey && !event.metaKey) event.stopPropagation(); }, { capture: true });
+
+  /* The free part of the window moves when the window is resized, when the page scrolls on a narrow screen, and when a block opens. */
+  let pending = 0;
+  const follow = () => { if (!pending) pending = requestAnimationFrame(() => { pending = 0; syncInsets(true); }); };
+  window.addEventListener("resize", follow);
+  window.addEventListener("scroll", () => { if (!wide()) follow(); }, { passive: true });
+  for (const id of ["paste", "audit"]) $(id).addEventListener("toggle", follow);
 
   let dragDepth = 0;
   window.addEventListener("dragenter", (event) => { event.preventDefault(); dragDepth += 1; document.body.classList.add("dragging"); });
@@ -673,7 +726,6 @@ async function boot() {
       const { createScene } = await import("./assets/scene.js");
       view = createScene(options);
       state.renderer = "webgl";
-      view.focus("journey", { immediate: true });
     } catch (error) {
       $("stage").hidden = true;
       $("labels").replaceChildren();
@@ -681,11 +733,16 @@ async function boot() {
       state.renderer = "plan";
       state.rendererNote = error && error.message ? error.message : String(error);
     }
-    if (state.result) view.playJourney(state.result.stages, { instant: true });
+    if (state.result) {
+      view.focus("journey", { immediate: true });
+      view.playJourney(state.result.stages, { instant: true });
+    }
+    syncInsets(true);
   } else {
     $("stage").hidden = true;
     $("plan").replaceChildren(h("p", { class: "plan-caption" }, "NO PROJECTION DATA COULD BE READ, SO NOTHING IS DRAWN. VERIFICATION IS UNAFFECTED."));
     $("plan").hidden = false;
+    syncInsets(true);
   }
   document.documentElement.dataset.renderer = state.renderer;
   document.documentElement.dataset.ready = "true";

@@ -120,6 +120,14 @@ It verifies and does nothing else.
 - It stores nothing.
 - The 3D picture is a derived projection drawn from a signed snapshot. It is not a truth source and no verdict depends on it.
 
+The 3D world is the page's space, not a picture on it.
+
+- One canvas is fixed to the window and fills it. Nothing frames it: no box, no border, no corner, no clip.
+- It is the scene of the front door at `www.verifrax.net/next`: the same module, the same layout and the same signed snapshot, copied byte for byte.
+- The page floats in it. On a wide screen the page is a column on the left and the world has the rest. On a narrow screen a gap between the action and the verdict lets the world through.
+- At rest it shows the whole system. On a verdict it moves to the proof journey.
+- Local justification for restyling the shared shell: `verify.css` sets the shell's width, type scale and background shade on this page so that the shell can sit inside the world. The shell's markup, words and order are unchanged, and no other page links this stylesheet.
+
 Where it lives:
 
 - `.surface/host/instrument.html`: markup of the instrument. Owned here.

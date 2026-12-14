@@ -5,6 +5,11 @@
   "role": "verify",
   "title": "VERIFRAX Verify",
   "description": "Verification surface for the VERIFRAX public perimeter. This surface verifies published proof only. It does not publish proof, issue authority, execute governed actions, or accept intake.",
+  "entry": {
+    "headline": "Check a proof yourself.",
+    "promise": "Choose a proof and the file it names. The verdict is computed on your device, and nothing is uploaded. Free.",
+    "audience": "For anyone handed a proof: a customer, an auditor, an insurer."
+  },
   "deployMode": "static-root",
   "adjacentHosts": {
     "Root": "https://www.verifrax.net",

@@ -29,6 +29,8 @@
 .instrument .mono { font-family: var(--mono); font-size: 13px; }
 .instrument .fine { margin: 12px 0 0; font-size: 14px; line-height: 1.45; color: var(--dim); }
 .instrument .fine code { font-size: 12.5px; }
+.instrument .result .next-step { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.instrument .result .next-step a { white-space: nowrap; }
 .instrument ol, .instrument ul { margin: 0; padding: 0; list-style: none; }
 
 /* ---------- the page lives inside the 3D world ----------

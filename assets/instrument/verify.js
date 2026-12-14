@@ -35,6 +35,12 @@ const HOST = location.hostname;
 const LIVE = /(^|\.)verifrax\.net$/i.test(HOST) || HOST === "localhost" || HOST === "127.0.0.1";
 const PUBLIC_BASE = LIVE ? `${location.origin}${location.pathname}` : "https://verify.verifrax.net/";
 const PROOF_LIMIT = 65536;
+/*
+ * Where a request for the paid layers goes. What follows the "#" is read by that page on the visitor's
+ * device and is never sent to a server. This page stores nothing and sends nothing about a check.
+ */
+const INTAKE = "https://apply.verifrax.net/";
+const PILOT_URL = `${INTAKE}#demo=pilot&layer=verification-platform&from=verify.verifrax.net`;
 const reducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const wide = () => typeof matchMedia === "function" && matchMedia("(min-width: 900px)").matches;
 
@@ -480,7 +486,11 @@ function renderResult(result, verdict, context = {}) {
     actions.childNodes.length ? actions : null,
     tests.childNodes.length ? tests : null,
     verdict && !context.test ? h("details", {}, h("summary", {}, "Verdict object"), h("pre", { class: "code", id: "verdict-json" }, JSON.stringify(verdict, null, 2))) : null,
-    state.proof && !context.test ? h("details", {}, h("summary", {}, "Proof object"), h("pre", { class: "code", id: "proof-json" }, JSON.stringify(state.proof, null, 2))) : null
+    state.proof && !context.test ? h("details", {}, h("summary", {}, "Proof object"), h("pre", { class: "code", id: "proof-json" }, JSON.stringify(state.proof, null, 2))) : null,
+    /* The paid first step is named once, last, and only under a verdict the visitor asked for and that passed. */
+    result.verdict === "PASS" && !context.test ? h("p", { class: "fine next-step", id: "next-step" },
+      "Checking a proof is free and stays free. To have your own software or AI agent leave proofs like this one, start with a pilot. ",
+      h("a", { href: PILOT_URL, id: "ask-pilot" }, "Ask for a pilot")) : null
   ].filter(Boolean));
   $("result-empty").hidden = true;
   box.hidden = false;

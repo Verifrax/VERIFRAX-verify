@@ -238,9 +238,16 @@ async function checkPage(vendored) {
 
   /* Opening order and agreement, as the shared copy rules require. */
   const order = ['<div class="kicker">VERIFRAX / verify</div>', "<h1>", '<p class="lead">', '<section class="instrument"', "<h2>System map</h2>"].map((piece) => index.indexOf(piece));
-  ok("the page opens with identity, title, role and boundary, then the action, then the adjacent surfaces", order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])), order.join(" "));
-  ok("title, heading and host config agree", tag(/<title>([^<]*)<\/title>/) === cfg.title && tag(/<h1>([^<]*)<\/h1>/) === cfg.title);
-  ok("meta description, role statement and host config agree", tag(/<meta name="description" content="([^"]*)">/) === cfg.description && tag(/<p class="lead">([^<]*)<\/p>/) === cfg.description);
+  ok("the page opens with identity, what a reader gets and the promise, then the action, then the adjacent surfaces", order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])), order.join(" "));
+  /* The host states an entry: what a reader gets here, said first. What the host is and is not stays on the page, below the action. */
+  const entry = cfg.entry || {};
+  ok("the host states an entry: a headline, a promise and whom it is for", ["headline", "promise", "audience"].every((k) => typeof entry[k] === "string" && entry[k].length > 8));
+  ok("title, heading and host config agree", tag(/<title>([^<]*)<\/title>/) === `${String(entry.headline).replace(/\.$/, "")} · ${cfg.title}` && tag(/<h1>([^<]*)<\/h1>/) === entry.headline);
+  ok("meta description, promise and host config agree", tag(/<meta name="description" content="([^"]*)">/) === entry.promise && tag(/<p class="lead">([^<]*)<\/p>/) === entry.promise && tag(/<p class="copy">([^<]*)<\/p>/) === entry.audience);
+  const standing = (/<section class="card" id="standing"[\s\S]*?<\/section>/.exec(index) || [""])[0];
+  ok("what this surface is and is not stays on the page, below the action, word for word",
+    index.indexOf('id="standing"') > index.indexOf('<section class="instrument"') && standing.includes(`<h2>${cfg.title}</h2>`) && standing.includes(`<p>${cfg.description}</p>`));
+  ok("the entry names no amount of money", !/[€$£¥]|\b(EUR|USD|GBP|CHF)\b|\b\d{4,}\b/.test(`${entry.headline} ${entry.promise} ${entry.audience}`));
   ok("the boundary statement says what this surface does not do", /does not publish proof, issue authority, execute governed actions, or accept intake/.test(cfg.description));
   ok("every adjacent host in the config is linked", Object.values(cfg.adjacentHosts).every((url) => index.includes(`href="${url}"`)));
   ok("the instrument on the page is the host-owned markup, unchanged", index.includes(markup.replace(/\n+$/, "")));
@@ -271,6 +278,12 @@ async function checkPage(vendored) {
   const own = [script, ...(await Promise.all(["proof.js", "gate.js", "layout.js", "scene.js"].map((f) => text(`${INSTRUMENT}/assets/${f}`))))].join("\n");
   ok("nothing in the instrument stores anything or opens another channel",
     !/localStorage|sessionStorage|indexedDB|document\.cookie|XMLHttpRequest|WebSocket|EventSource|sendBeacon|RTCPeerConnection|serviceWorker|\bWorker\(/.test(own));
+  /* The paid first step: one sentence under a passing verdict, a link to the intake host, and nothing else. */
+  const pilot = /const PILOT_URL = `\$\{INTAKE\}#demo=pilot&layer=([a-z-]+)&from=([a-z.]+)`;/.exec(script);
+  ok("the paid first step leads to the intake host this host names as adjacent, and says which layer and host it comes from",
+    script.includes(`const INTAKE = "${cfg.adjacentHosts.Apply}/";`) && pilot !== null && pilot[1] === "verification-platform" && pilot[2] === new URL(cfg.host).hostname, pilot ? pilot.slice(1).join(" ") : "not found");
+  ok("it is offered under a passing verdict the visitor asked for, and under no other", /result\.verdict === "PASS" && !context\.test \? h\("p", \{ class: "fine next-step", id: "next-step" \}/.test(script) && (script.match(/next-step/g) || []).length === 2);
+  ok("the instrument names no amount of money", !/[€£¥]|\b(EUR|USD|GBP|CHF)\b|\$\s?\d/.test(script) && !/[€£¥]|\b(EUR|USD|GBP|CHF)\b|\$\s?\d/.test(markup));
   ok("the instrument cannot create a proof: it never calls the library's sealing or key functions", !/\b(seal|generateSigner|generateStoredKey|importSigner)\s*\(/.test(script) && !/Proof\.(seal|generateSigner|generateStoredKey|importSigner)\b/.test(script));
 
   /* The 404 page stays the bare shell. */
@@ -583,11 +596,15 @@ async function checkBrowser(playwright, { real, manifest, census, library, cfg, 
       await download.saveAs(saved);
       ok(`${label}: the downloaded verdict is that same object, in a file named verdict.json`, download.suggestedFilename() === "verdict.json" && same(JSON.parse(await readFile(saved, "utf8")), pass.verdict));
       if (!reference) reference = pass.verdict;
+      const step = await page.evaluate(() => { const all = [...document.querySelectorAll("#next-step")]; const a = all[0] && all[0].querySelector("a"); return { count: all.length, inside: all.length === 1 && document.getElementById("result").lastElementChild === all[0], href: a ? a.getAttribute("href") : null, text: all[0] ? all[0].textContent : "" }; });
+      ok(`${label}: under the passing verdict the paid first step is named once, last, with a link to the intake`,
+        step.count === 1 && step.inside && step.href === "https://apply.verifrax.net/#demo=pilot&layer=verification-platform&from=verify.verifrax.net" && /free and stays free/.test(step.text), JSON.stringify(step));
 
       /* a wrong file */
       await page.setInputFiles("#file-verify", wrongPath);
       ok(`${label}: the proof with another file is CONTRADICTED`, await verdict(page, "CONTRADICTED"));
       const wrong = await page.evaluate(() => window.verifrax.verdict());
+      ok(`${label}: nothing is offered under a verdict that did not pass`, await page.evaluate(() => !document.getElementById("next-step")));
       ok(`${label}: the contradiction names both hashes: the one the proof states and the one Node computes for the wrong file`,
         wrong.verdict === "CONTRADICTED" && wrong.contradictions.length === 1 && wrong.contradictions[0].includes(sha256(fileBytes)) && wrong.contradictions[0].includes(sha256(wrongBytes)) && same(wrong.reason_codes, ["ARTIFACT_MISMATCH"]), JSON.stringify(wrong.contradictions));
 
@@ -596,6 +613,7 @@ async function checkBrowser(playwright, { real, manifest, census, library, cfg, 
       await verdict(page, "PASS");
       await page.click('[data-test="alter"]');
       ok(`${label}: negative test, an altered proof is FAIL, and no verdict object is offered for a test`, (await verdict(page, "FAIL")) && (await page.evaluate(() => !document.getElementById("download-verdict") && !document.getElementById("verdict-json"))));
+      ok(`${label}: nothing is offered under a test`, await page.evaluate(() => !document.getElementById("next-step")));
       await page.click("#undo-test");
       ok(`${label}: undoing the test restores PASS`, await verdict(page, "PASS"));
       await page.click('[data-test="wrong"]');
